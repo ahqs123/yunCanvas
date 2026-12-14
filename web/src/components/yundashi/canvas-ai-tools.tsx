@@ -11,6 +11,9 @@ import {
     type CanvasScriptShot,
 } from "./canvas-ai-tools-api";
 
+import { DirectorPipelinePanel } from "./director-pipeline-drawer";
+
+type StudioTab = "tools" | "director" | "edit";
 type ToolTab = "optimize" | "split" | "draft";
 
 function extractCanvasIdFromLocation(): string | null {
@@ -25,6 +28,7 @@ export function YundashiCanvasAiToolsPortal() {
     const [isOwner, setIsOwner] = useState(false);
     const [canvasId, setCanvasId] = useState<string | null>(() => extractCanvasIdFromLocation());
     const [open, setOpen] = useState(false);
+    const [studioTab, setStudioTab] = useState<StudioTab>("tools");
     const [tab, setTab] = useState<ToolTab>("optimize");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -89,7 +93,7 @@ export function YundashiCanvasAiToolsPortal() {
             {open && (
                 <div className="w-[420px] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-background/95 p-4 shadow-2xl backdrop-blur">
                     <div className="mb-3 flex items-center justify-between">
-                        <span className="text-sm font-semibold">AI 快捷工具</span>
+                        <span className="text-sm font-semibold">云工坊</span>
                         <button
                             type="button"
                             className="rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted"
@@ -99,6 +103,43 @@ export function YundashiCanvasAiToolsPortal() {
                         </button>
                     </div>
 
+                    <div className="mb-3 flex gap-1 rounded-lg bg-muted p-1 text-xs">
+                        {(
+                            [
+                                ["tools", "AI 快捷工具"],
+                                ["director", "云导演流水线"],
+                                ["edit", "云剪辑增强"],
+                            ] as const
+                        ).map(([key, label]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                className={`flex-1 rounded-md px-2 py-1.5 font-medium transition ${
+                                    studioTab === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
+                                }`}
+                                onClick={() => {
+                                    setStudioTab(key);
+                                    setError("");
+                                    setNotice("");
+                                }}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+
+                    {studioTab === "director" && (
+                        <DirectorPipelinePanel canvasId={canvasId} isOpen={open && studioTab === "director"} />
+                    )}
+
+                    {studioTab === "edit" && (
+                        <div className="rounded-md border border-border bg-muted/20 p-4 text-center text-xs text-muted-foreground">
+                            云剪辑增强（Phase 3）即将上线
+                        </div>
+                    )}
+
+                    {studioTab === "tools" && (
+                        <>
                     <div className="mb-3 flex gap-1 rounded-lg bg-muted p-1 text-xs">
                         {(
                             [
@@ -319,6 +360,8 @@ export function YundashiCanvasAiToolsPortal() {
                             )}
                         </div>
                     )}
+                        </>
+                    )}
                 </div>
             )}
 
@@ -327,7 +370,7 @@ export function YundashiCanvasAiToolsPortal() {
                 className="rounded-full border border-border bg-background/95 px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur hover:bg-muted"
                 onClick={() => setOpen((v) => !v)}
             >
-                ✨ AI 快捷工具
+                ✨ 云工坊
             </button>
         </div>,
         document.body,
