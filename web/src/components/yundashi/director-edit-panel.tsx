@@ -16,18 +16,30 @@ import {
     type EditTimeline,
 } from "./director-edit-api";
 
-export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOpen: boolean }) {
+export function DirectorEditPanel({
+    canvasId,
+    isOpen,
+    initialTimeline,
+    initialWarnings,
+}: {
+    canvasId: string;
+    isOpen: boolean;
+    initialTimeline?: EditTimeline;
+    initialWarnings?: string[];
+}) {
     const [episodeId, setEpisodeId] = useState<number>(0);
     const [projectId, setProjectId] = useState<number | null>(null);
     const [projectName, setProjectName] = useState("桌面端云剪辑工程");
-    const [timeline, setTimeline] = useState<EditTimeline>({
-        clips: [],
-        subtitles: [],
-        audio: { bgmUrl: "", bgmVolume: 0.8, voiceVolume: 1 },
-        stickers: [],
-        aspectRatio: "",
-    });
-    const [warnings, setWarnings] = useState<string[]>([]);
+    const [timeline, setTimeline] = useState<EditTimeline>(() =>
+        initialTimeline ?? {
+            clips: [],
+            subtitles: [],
+            audio: { bgmUrl: "", bgmVolume: 0.8, voiceVolume: 1 },
+            stickers: [],
+            aspectRatio: "",
+        },
+    );
+    const [warnings, setWarnings] = useState<string[]>(() => initialWarnings ?? []);
     const [correctedSubs, setCorrectedSubs] = useState<EditSubtitle[] | null>(null);
     const [renderStatus, setRenderStatus] = useState<{
         rendering: boolean;
@@ -41,6 +53,12 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
+
+    useEffect(() => {
+        if (!initialTimeline) return;
+        setTimeline(initialTimeline);
+        setWarnings(initialWarnings ?? []);
+    }, [initialTimeline, initialWarnings]);
 
     useEffect(() => {
         if (!isOpen || !renderStatus.rendering || renderStatus.pollPaused || projectId === null) return;

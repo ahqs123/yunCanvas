@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { useIsBranded, YundashiBrandMark, YundashiCanvasAiToolsPortal } from "@/components/yundashi/yundashi-brand";
+import { useIsBranded, YundashiBrandMark } from "@/components/yundashi/yundashi-brand";
 import { appearanceLogoURL, useAppearanceStore } from "@/stores/use-appearance-store";
 import type { ThemeName } from "@/stores/use-theme-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -54,7 +54,6 @@ export function BrandLogoFrame({ className, logoClassName, fallback, alt = "", t
     return (
         <span className={cn("brand-logo-frame", className)} data-logo-frame-enabled={frameEnabled} style={unframedStyle}>
             <BrandLogo className={logoClassName} fallback={fallback} alt={alt} theme={theme} />
-            <YundashiCanvasAiToolsPortal />
         </span>
     );
 }

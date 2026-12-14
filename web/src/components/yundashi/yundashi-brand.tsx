@@ -2,8 +2,6 @@ import { cn } from "@/lib/utils";
 import { useUserStore } from "@/stores/use-user-store";
 import "./yundashi-brand.css";
 
-export { YundashiCanvasAiToolsPortal } from "./canvas-ai-tools";
-
 export function useBrandName(): string {
     return useUserStore((state) => state.brand?.productName || "BeefTV");
 }
