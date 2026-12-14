@@ -11,6 +11,7 @@ import {
     type CanvasScriptShot,
 } from "./canvas-ai-tools-api";
 
+import { DirectorEditPanel } from "./director-edit-panel";
 import { DirectorPipelinePanel } from "./director-pipeline-drawer";
 
 type StudioTab = "tools" | "director" | "edit";
@@ -133,9 +134,7 @@ export function YundashiCanvasAiToolsPortal() {
                     )}
 
                     {studioTab === "edit" && (
-                        <div className="rounded-md border border-border bg-muted/20 p-4 text-center text-xs text-muted-foreground">
-                            云剪辑增强（Phase 3）即将上线
-                        </div>
+                        <DirectorEditPanel canvasId={canvasId} isOpen={open && studioTab === "edit"} />
                     )}
 
                     {studioTab === "tools" && (
