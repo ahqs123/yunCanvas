@@ -1,7 +1,6 @@
 import { Button } from "antd";
 import { ArrowUpCircle } from "lucide-react";
 import { useUserStore } from "@/stores/use-user-store";
-import { YundashiCanvasAiToolsPortal } from "./canvas-ai-tools";
 import { useYundashiUpdate } from "./use-yundashi-update";
 
 function useBrandDisplayName(): string {
@@ -24,13 +23,9 @@ export function YundashiUpdateBadge({ collapsed, onOpenSettings }: { collapsed: 
     const brand = useUserStore((s) => s.brand);
     const { snapshot } = useYundashiUpdate(Boolean(brand));
 
-    const updateAvailable =
-        Boolean(brand) &&
-        Boolean(snapshot) &&
-        (snapshot?.phase === "available" || snapshot?.phase === "ready" || snapshot?.phase === "downloading");
-
-    if (!updateAvailable || !snapshot) {
-        return <YundashiCanvasAiToolsPortal />;
+    if (!brand || !snapshot) return null;
+    if (snapshot.phase !== "available" && snapshot.phase !== "ready" && snapshot.phase !== "downloading") {
+        return null;
     }
 
     const pct =
@@ -45,19 +40,16 @@ export function YundashiUpdateBadge({ collapsed, onOpenSettings }: { collapsed: 
               : `发现新版本 ${snapshot.latestVersion ?? ""}`;
 
     return (
-        <>
-            <YundashiCanvasAiToolsPortal />
-            <button
-                type="button"
-                onClick={onOpenSettings}
-                title={label}
-                aria-label={label}
-                className="mb-1 flex w-full items-center gap-2 rounded-[var(--r-md)] bg-primary/10 px-2.5 py-1.5 text-left text-xs font-medium text-primary hover:bg-primary/15"
-            >
-                <ArrowUpCircle className="size-3.5 shrink-0" />
-                {!collapsed ? <span className="truncate">{label}</span> : null}
-            </button>
-        </>
+        <button
+            type="button"
+            onClick={onOpenSettings}
+            title={label}
+            aria-label={label}
+            className="mb-1 flex w-full items-center gap-2 rounded-[var(--r-md)] bg-primary/10 px-2.5 py-1.5 text-left text-xs font-medium text-primary hover:bg-primary/15"
+        >
+            <ArrowUpCircle className="size-3.5 shrink-0" />
+            {!collapsed ? <span className="truncate">{label}</span> : null}
+        </button>
     );
 }
 

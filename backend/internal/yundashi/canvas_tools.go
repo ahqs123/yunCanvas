@@ -413,5 +413,3 @@ func registerCanvasToolRoutes(api gin.IRouter, b *Bridge) {
 		c.JSON(http.StatusOK, gin.H{"code": 0, "data": res, "msg": "ok"})
 	})
 }
-
-var _ = time.Now

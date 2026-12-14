@@ -27,7 +27,7 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
     const [steps, setSteps] = useState<PipelineStep[]>([]);
     const [storyboards, setStoryboards] = useState<DirectorStoryboard[]>([]);
     const [busy, setBusy] = useState(false);
-    const [submittedShots, setSubmittedShots] = useState<Record<string, boolean>>({});
+    const [submittingShots, setSubmittingShots] = useState<Record<string, boolean>>({});
     const shotActionKeysRef = useRef<Record<string, string>>({});
     const episodeReqSeqRef = useRef(0);
     const [error, setError] = useState("");
@@ -331,7 +331,7 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
                                             type="button"
                                             disabled={
                                                 busy ||
-                                                submittedShots[`img:${sb.id}`] ||
+                                                submittingShots[`img:${sb.id}`] ||
                                                 sb.status === "generating" ||
                                                 sb.status === "running"
                                             }
@@ -341,21 +341,29 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
                                                 const idemKey =
                                                     shotActionKeysRef.current[keyName] ?? crypto.randomUUID();
                                                 shotActionKeysRef.current[keyName] = idemKey;
+                                                setSubmittingShots((prev) => ({ ...prev, [keyName]: true }));
                                                 void runAction(async () => {
-                                                    await generateStoryboardImage(sb.id, idemKey);
-                                                    setSubmittedShots((prev) => ({ ...prev, [keyName]: true }));
-                                                    delete shotActionKeysRef.current[keyName];
-                                                    await refreshPipelineAndShots(selectedEpisodeId);
+                                                    try {
+                                                        await generateStoryboardImage(sb.id, idemKey);
+                                                        delete shotActionKeysRef.current[keyName];
+                                                        await refreshPipelineAndShots(selectedEpisodeId);
+                                                    } finally {
+                                                        setSubmittingShots((prev) => {
+                                                            const next = { ...prev };
+                                                            delete next[keyName];
+                                                            return next;
+                                                        });
+                                                    }
                                                 });
                                             }}
                                         >
-                                            {submittedShots[`img:${sb.id}`] ? "已提交" : "出图"}
+                                            {submittingShots[`img:${sb.id}`] ? "提交中…" : "出图"}
                                         </button>
                                         <button
                                             type="button"
                                             disabled={
                                                 busy ||
-                                                submittedShots[`vid:${sb.id}`] ||
+                                                submittingShots[`vid:${sb.id}`] ||
                                                 sb.status === "generating" ||
                                                 sb.status === "running"
                                             }
@@ -365,15 +373,23 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
                                                 const idemKey =
                                                     shotActionKeysRef.current[keyName] ?? crypto.randomUUID();
                                                 shotActionKeysRef.current[keyName] = idemKey;
+                                                setSubmittingShots((prev) => ({ ...prev, [keyName]: true }));
                                                 void runAction(async () => {
-                                                    await generateStoryboardVideo(sb.id, idemKey);
-                                                    setSubmittedShots((prev) => ({ ...prev, [keyName]: true }));
-                                                    delete shotActionKeysRef.current[keyName];
-                                                    await refreshPipelineAndShots(selectedEpisodeId);
+                                                    try {
+                                                        await generateStoryboardVideo(sb.id, idemKey);
+                                                        delete shotActionKeysRef.current[keyName];
+                                                        await refreshPipelineAndShots(selectedEpisodeId);
+                                                    } finally {
+                                                        setSubmittingShots((prev) => {
+                                                            const next = { ...prev };
+                                                            delete next[keyName];
+                                                            return next;
+                                                        });
+                                                    }
                                                 });
                                             }}
                                         >
-                                            {submittedShots[`vid:${sb.id}`] ? "已提交" : "出视频"}
+                                            {submittingShots[`vid:${sb.id}`] ? "提交中…" : "出视频"}
                                         </button>
                                     </div>
                                 </div>

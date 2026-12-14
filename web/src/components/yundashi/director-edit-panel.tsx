@@ -407,6 +407,16 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
                             });
                             if (saved.episodeId) setEpisodeId(saved.episodeId);
                             const renderRes = await submitEditRender(saved.episodeId || episodeId, idemKey);
+                            if (!renderRes || typeof renderRes.projectId !== "number" || renderRes.projectId <= 0) {
+                                renderIdempotencyKeyRef.current = null;
+                                setRenderStatus({
+                                    rendering: false,
+                                    pollPaused: false,
+                                    progress: 0,
+                                    message: "",
+                                });
+                                throw new Error("云端渲染提交失败：未返回有效的剪辑工程 ID");
+                            }
                             setProjectId(renderRes.projectId);
                             setRenderStatus({
                                 rendering: true,

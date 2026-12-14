@@ -22,11 +22,27 @@ function extractCanvasIdFromPath(pathname: string): string | null {
     return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
+let activePortalOwner: symbol | null = null;
+
 export function YundashiCanvasAiToolsPortal() {
+    const [isOwner, setIsOwner] = useState(false);
     const [canvasId, setCanvasId] = useState<string | null>(() =>
         typeof window !== "undefined" ? extractCanvasIdFromPath(window.location.pathname) : null,
     );
     const [open, setOpen] = useState(false);
+
+    useEffect(() => {
+        const token = Symbol("yundashi-canvas-ai-tools");
+        if (activePortalOwner === null) {
+            activePortalOwner = token;
+            setIsOwner(true);
+        }
+        return () => {
+            if (activePortalOwner === token) {
+                activePortalOwner = null;
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (typeof window === "undefined") return;
@@ -68,7 +84,7 @@ export function YundashiCanvasAiToolsPortal() {
     const [agentGoal, setAgentGoal] = useState("");
     const [agentDraft, setAgentDraft] = useState<CanvasAgentDraft | null>(null);
 
-    if (!canvasId || typeof document === "undefined") {
+    if (!isOwner || !canvasId || typeof document === "undefined") {
         return null;
     }
 
