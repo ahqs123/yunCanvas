@@ -348,6 +348,7 @@ func RegisterSourceAssetRoutes(api gin.IRouter, b *Bridge) {
 	})
 
 	registerDirectorAssetRoutes(api, b)
+	registerCanvasToolRoutes(api, b)
 	registerArkAssetRoutes(api, b)
 	registerPromptTemplateRoutes(api, b)
 	registerUpdateRoutes(api, b)
