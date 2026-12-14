@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	sourceAssetsPageSize    = 100
-	maxSourceAssetDownload  = 100 << 20 // 100 MB
-	maxSourceAssetUpload    = 100 << 20 // 100 MB
+	sourceAssetsPageSize   = 100
+	maxSourceAssetDownload = 100 << 20 // 100 MB
+	maxSourceAssetUpload   = 100 << 20 // 100 MB
 )
 
 type SourceAssetItem struct {

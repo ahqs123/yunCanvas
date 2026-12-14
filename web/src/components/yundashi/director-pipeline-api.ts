@@ -110,12 +110,20 @@ export async function generateStoryboardPrompt(storyboardId: number): Promise<un
     return http.post("/yundashi/director/storyboard/prompt", { id: storyboardId });
 }
 
-export async function generateStoryboardImage(storyboardId: number): Promise<unknown> {
-    return http.post("/yundashi/director/storyboard/image", { id: storyboardId });
+export async function generateStoryboardImage(storyboardId: number, idempotencyKey?: string): Promise<unknown> {
+    return http.post(
+        "/yundashi/director/storyboard/image",
+        { id: storyboardId },
+        idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined,
+    );
 }
 
-export async function generateStoryboardVideo(storyboardId: number): Promise<unknown> {
-    return http.post("/yundashi/director/storyboard/video", { id: storyboardId });
+export async function generateStoryboardVideo(storyboardId: number, idempotencyKey?: string): Promise<unknown> {
+    return http.post(
+        "/yundashi/director/storyboard/video",
+        { id: storyboardId },
+        idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined,
+    );
 }
 
 export function mapDirectorStoryboardsToRows(storyboards: DirectorStoryboard[]): StoryboardRow[] {

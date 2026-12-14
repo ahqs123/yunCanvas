@@ -201,7 +201,12 @@ export function convertTimelineProjectToEditTimeline(project: TimelineProject): 
     };
 }
 
+export const MAX_DIRECTOR_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
+
 export async function uploadDirectorFile(file: File, projectId?: number): Promise<{ url: string }> {
+    if (file.size > MAX_DIRECTOR_UPLOAD_BYTES) {
+        throw new Error("上传文件大小不能超过 200MB");
+    }
     const form = new FormData();
     form.append("file", file);
     if (projectId && projectId > 0) {
@@ -227,10 +232,12 @@ export async function saveEditProject(input: {
     });
 }
 
-export async function submitEditRender(episodeId?: number): Promise<{ projectId: number }> {
-    return http.post<{ projectId: number }>("/yundashi/director/edit/render", {
-        episodeId: episodeId ?? 0,
-    });
+export async function submitEditRender(episodeId?: number, idempotencyKey?: string): Promise<{ projectId: number }> {
+    return http.post<{ projectId: number }>(
+        "/yundashi/director/edit/render",
+        { episodeId: episodeId ?? 0 },
+        idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined,
+    );
 }
 
 export async function getEditRenderProgress(projectId: number): Promise<EditRenderProgress> {

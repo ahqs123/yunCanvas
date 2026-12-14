@@ -89,14 +89,21 @@ func TestDirectorPipelinePassthroughAndIdempotencyKey(t *testing.T) {
 		t.Fatalf("expected UUID v4 Idempotency-Key on image submit, got %q (code=%d)", seenImageKey, rec.Code)
 	}
 
-	// 4. Storyboard video preserves client-provided Idempotency-Key
-	req = httptest.NewRequest(http.MethodPost, "/yundashi/director/storyboard/video", bytes.NewBufferString(`{"storyboardId":1}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", "custom-client-uuid-123")
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || seenVideoKey != "custom-client-uuid-123" {
-		t.Fatalf("expected preserved Idempotency-Key, got %q (code=%d)", seenVideoKey, rec.Code)
+	// 4. Storyboard video preserves client-provided Idempotency-Key across retries
+	var seenKeys []string
+	for i := 0; i < 2; i++ {
+		req = httptest.NewRequest(http.MethodPost, "/yundashi/director/storyboard/video", bytes.NewBufferString(`{"storyboardId":1}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "custom-client-uuid-123")
+		rec = httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on retry %d, got %d", i+1, rec.Code)
+		}
+		seenKeys = append(seenKeys, seenVideoKey)
+	}
+	if seenKeys[0] != "custom-client-uuid-123" || seenKeys[1] != "custom-client-uuid-123" {
+		t.Fatalf("expected identical Idempotency-Key across retries, got %v", seenKeys)
 	}
 }
 

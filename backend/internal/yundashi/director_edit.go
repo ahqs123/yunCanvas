@@ -1,9 +1,9 @@
 package yundashi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,10 +14,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const desktopEditProjectTitle = "__yuncanvas_desktop_edit__"
+const (
+	desktopEditProjectTitle = "__yuncanvas_desktop_edit__"
+	maxDirectorUploadBytes  = 200 << 20 // 200MB
+)
+
+var errDirectorUploadTooLarge = errors.New("director upload exceeds max size")
 
 var globalDesktopEditEpisodeCache = &canvasDraftCacheEntry{
-	projects: make(map[string]int),
+	projects: make(map[string]cachedProjectEntry),
 }
 
 func (b *Bridge) ensureDesktopEditEpisodeID(ctx context.Context) (int, error) {
@@ -106,30 +111,70 @@ func (b *Bridge) UploadDirectorMedia(ctx context.Context, fileHeader *multipart.
 			Message: "请先登录账号后再上传素材",
 		}
 	}
+	if fileHeader.Size > maxDirectorUploadBytes {
+		return "", &canvasToolError{
+			Status:  http.StatusRequestEntityTooLarge,
+			Code:    "FILE_TOO_LARGE",
+			Message: "上传文件大小不能超过 200MB",
+		}
+	}
 	src, err := fileHeader.Open()
 	if err != nil {
 		return "", &canvasToolError{Status: http.StatusBadRequest, Code: "INVALID_FILE", Message: "无法读取上传文件"}
 	}
 	defer src.Close()
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", fileHeader.Filename)
-	if err != nil {
-		return "", &canvasToolError{Status: http.StatusInternalServerError, Code: "UPLOAD_ENCODE_ERROR", Message: "构建上传表单失败"}
-	}
-	if _, err := io.Copy(part, src); err != nil {
-		return "", &canvasToolError{Status: http.StatusBadRequest, Code: "UPLOAD_READ_ERROR", Message: "读取上传文件内容失败"}
-	}
-	if strings.TrimSpace(projectID) != "" {
-		_ = writer.WriteField("projectId", strings.TrimSpace(projectID))
-	}
-	if err := writer.Close(); err != nil {
-		return "", &canvasToolError{Status: http.StatusInternalServerError, Code: "UPLOAD_ENCODE_ERROR", Message: "关闭上传表单失败"}
+	// Precompute boundary once so Content-Type matches each streaming attempt.
+	probeWriter := multipart.NewWriter(io.Discard)
+	boundary := probeWriter.Boundary()
+	contentType := "multipart/form-data; boundary=" + boundary
+
+	bodyFactory := func() (io.Reader, error) {
+		if _, seekErr := src.Seek(0, io.SeekStart); seekErr != nil {
+			return nil, seekErr
+		}
+		pr, pw := io.Pipe()
+		go func() {
+			mw := multipart.NewWriter(pw)
+			_ = mw.SetBoundary(boundary)
+			part, partErr := mw.CreateFormFile("file", fileHeader.Filename)
+			if partErr != nil {
+				_ = pw.CloseWithError(partErr)
+				return
+			}
+			n, copyErr := io.Copy(part, io.LimitReader(src, maxDirectorUploadBytes+1))
+			if copyErr != nil {
+				_ = pw.CloseWithError(copyErr)
+				return
+			}
+			if n > maxDirectorUploadBytes {
+				_ = pw.CloseWithError(errDirectorUploadTooLarge)
+				return
+			}
+			if strings.TrimSpace(projectID) != "" {
+				if fieldErr := mw.WriteField("projectId", strings.TrimSpace(projectID)); fieldErr != nil {
+					_ = pw.CloseWithError(fieldErr)
+					return
+				}
+			}
+			if closeErr := mw.Close(); closeErr != nil {
+				_ = pw.CloseWithError(closeErr)
+				return
+			}
+			_ = pw.Close()
+		}()
+		return pr, nil
 	}
 
-	resp, err := b.doUserAuthRequestWithClient(ctx, b.uploadHTTPClient(), http.MethodPost, "/api/director/upload", writer.FormDataContentType(), body.Bytes())
+	resp, err := b.doUserAuthRequestWithOptions(ctx, b.uploadHTTPClient(), http.MethodPost, "/api/director/upload", contentType, bodyFactory, nil)
 	if err != nil {
+		if errors.Is(err, errDirectorUploadTooLarge) {
+			return "", &canvasToolError{
+				Status:  http.StatusRequestEntityTooLarge,
+				Code:    "FILE_TOO_LARGE",
+				Message: "上传文件大小不能超过 200MB",
+			}
+		}
 		return "", &canvasToolError{Status: http.StatusBadGateway, Code: "UPSTREAM_UNREACHABLE", Message: "上传素材到云端失败，请稍后重试"}
 	}
 	defer resp.Body.Close()

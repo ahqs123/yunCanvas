@@ -17,18 +17,37 @@ import { DirectorPipelinePanel } from "./director-pipeline-drawer";
 type StudioTab = "tools" | "director" | "edit";
 type ToolTab = "optimize" | "split" | "draft";
 
-function extractCanvasIdFromLocation(): string | null {
-    if (typeof window === "undefined") return null;
-    const match = window.location.pathname.match(/^\/(?:canvas|projects)\/([^/]+)/);
+function extractCanvasIdFromPath(pathname: string): string | null {
+    const match = pathname.match(/^\/(?:canvas|projects)\/([^/]+)/);
     return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
-let activePortalOwner: symbol | null = null;
-
 export function YundashiCanvasAiToolsPortal() {
-    const [isOwner, setIsOwner] = useState(false);
-    const [canvasId, setCanvasId] = useState<string | null>(() => extractCanvasIdFromLocation());
+    const [canvasId, setCanvasId] = useState<string | null>(() =>
+        typeof window !== "undefined" ? extractCanvasIdFromPath(window.location.pathname) : null,
+    );
     const [open, setOpen] = useState(false);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const sync = () => setCanvasId(extractCanvasIdFromPath(window.location.pathname));
+        const origPush = window.history.pushState.bind(window.history);
+        const origReplace = window.history.replaceState.bind(window.history);
+        window.history.pushState = (...args) => {
+            origPush(...args);
+            sync();
+        };
+        window.history.replaceState = (...args) => {
+            origReplace(...args);
+            sync();
+        };
+        window.addEventListener("popstate", sync);
+        return () => {
+            window.history.pushState = origPush;
+            window.history.replaceState = origReplace;
+            window.removeEventListener("popstate", sync);
+        };
+    }, []);
     const [studioTab, setStudioTab] = useState<StudioTab>("tools");
     const [tab, setTab] = useState<ToolTab>("optimize");
     const [busy, setBusy] = useState(false);
@@ -49,30 +68,7 @@ export function YundashiCanvasAiToolsPortal() {
     const [agentGoal, setAgentGoal] = useState("");
     const [agentDraft, setAgentDraft] = useState<CanvasAgentDraft | null>(null);
 
-    useEffect(() => {
-        const token = Symbol("yundashi-canvas-ai-tools");
-        if (activePortalOwner === null) {
-            activePortalOwner = token;
-            setIsOwner(true);
-        }
-        return () => {
-            if (activePortalOwner === token) {
-                activePortalOwner = null;
-            }
-        };
-    }, []);
-
-    useEffect(() => {
-        const sync = () => setCanvasId(extractCanvasIdFromLocation());
-        const timer = window.setInterval(sync, 800);
-        window.addEventListener("popstate", sync);
-        return () => {
-            window.clearInterval(timer);
-            window.removeEventListener("popstate", sync);
-        };
-    }, []);
-
-    if (!isOwner || !canvasId || typeof document === "undefined") {
+    if (!canvasId || typeof document === "undefined") {
         return null;
     }
 

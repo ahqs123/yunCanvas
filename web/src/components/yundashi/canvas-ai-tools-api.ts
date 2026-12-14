@@ -45,7 +45,7 @@ export async function generateCanvasAgentDraft(prompt: string): Promise<CanvasAg
 
 export function mapShotsToStoryboardRows(shots: CanvasScriptShot[]): StoryboardRow[] {
     return shots.map((shot, idx) => ({
-        id: `shot-${Date.now()}-${idx + 1}`,
+        id: `shot-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : `${idx + 1}`}`,
         shotNumber: idx + 1,
         durationSeconds: shot.duration > 0 ? shot.duration : 5,
         plotDescription: [shot.title, shot.description].filter(Boolean).join("\n"),
@@ -131,17 +131,44 @@ export async function createScriptNodeOnCanvas(canvasId: string, shots: CanvasSc
     notifyCanvasRefresh(canvasId);
 }
 
+const ALLOWED_DRAFT_NODE_TYPES = new Set(["text", "image", "video"]);
+
 export async function applyAgentDraftToCanvas(canvasId: string, draft: CanvasAgentDraft): Promise<void> {
+    if (!draft || !Array.isArray(draft.nodes) || draft.nodes.length === 0) {
+        throw new Error("草案节点为空，无法应用到画布");
+    }
+    if (draft.nodes.length > 12) {
+        throw new Error(`草案节点数 (${draft.nodes.length}) 超过上限 12`);
+    }
+    for (let i = 0; i < draft.nodes.length; i += 1) {
+        const n = draft.nodes[i];
+        if (!n || !ALLOWED_DRAFT_NODE_TYPES.has(n.type)) {
+            throw new Error(`第 ${i + 1} 个草案节点类型无效：${String(n?.type)}`);
+        }
+    }
+    const rawConnections = Array.isArray(draft.connections) ? draft.connections : [];
+    if (rawConnections.length > 24) {
+        throw new Error(`草案连线数 (${rawConnections.length}) 超过上限 24`);
+    }
+    const validConnections = rawConnections.filter(
+        (edge) =>
+            Number.isInteger(edge?.from) &&
+            Number.isInteger(edge?.to) &&
+            edge.from >= 0 &&
+            edge.to >= 0 &&
+            edge.from < draft.nodes.length &&
+            edge.to < draft.nodes.length &&
+            edge.from !== edge.to,
+    );
+
     let expectedRevision = await getCanvasRevision(canvasId);
     const nodeIds = draft.nodes.map(() => `draft-${crypto.randomUUID().slice(0, 8)}`);
 
     // Compute topological depth for clean left-to-right layered layout.
     const depths = new Array<number>(draft.nodes.length).fill(0);
     for (let pass = 0; pass < draft.nodes.length; pass += 1) {
-        for (const edge of draft.connections) {
-            if (edge.from >= 0 && edge.to >= 0 && edge.from < depths.length && edge.to < depths.length) {
-                depths[edge.to] = Math.max(depths[edge.to], depths[edge.from] + 1);
-            }
+        for (const edge of validConnections) {
+            depths[edge.to] = Math.max(depths[edge.to], depths[edge.from] + 1);
         }
     }
     const rowCounters = new Map<number, number>();
@@ -173,21 +200,31 @@ export async function applyAgentDraftToCanvas(canvasId: string, draft: CanvasAge
         expectedRevision = createRes.revision;
     }
 
-    for (const edge of draft.connections) {
+    let createdEdges = 0;
+    for (let i = 0; i < validConnections.length; i += 1) {
+        const edge = validConnections[i];
         const source = nodeIds[edge.from];
         const target = nodeIds[edge.to];
-        if (!source || !target || source === target) continue;
-        const edgeRes = await executeWorkspaceOperation<{ revision?: number }>("canvas.edge.create", {
-            opId: crypto.randomUUID(),
-            params: {
-                canvasId,
-                expectedRevision,
-                source,
-                target,
-            },
-        });
-        if (typeof edgeRes.revision === "number") {
-            expectedRevision = edgeRes.revision;
+        try {
+            const edgeRes = await executeWorkspaceOperation<{ revision?: number }>("canvas.edge.create", {
+                opId: crypto.randomUUID(),
+                params: {
+                    canvasId,
+                    expectedRevision,
+                    source,
+                    target,
+                },
+            });
+            if (typeof edgeRes.revision === "number") {
+                expectedRevision = edgeRes.revision;
+            }
+            createdEdges += 1;
+        } catch (err) {
+            notifyCanvasRefresh(canvasId);
+            const detail = err instanceof Error ? err.message : "未知错误";
+            throw new Error(
+                `已创建 ${nodesPayload.length} 个节点与 ${createdEdges}/${validConnections.length} 条连线，第 ${i + 1} 条连线失败：${detail}`,
+            );
         }
     }
     notifyCanvasRefresh(canvasId);

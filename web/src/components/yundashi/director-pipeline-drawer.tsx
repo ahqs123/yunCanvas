@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
     createDirectorEpisode,
     createDirectorProject,
@@ -27,6 +27,9 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
     const [steps, setSteps] = useState<PipelineStep[]>([]);
     const [storyboards, setStoryboards] = useState<DirectorStoryboard[]>([]);
     const [busy, setBusy] = useState(false);
+    const [submittedShots, setSubmittedShots] = useState<Record<string, boolean>>({});
+    const shotActionKeysRef = useRef<Record<string, string>>({});
+    const episodeReqSeqRef = useRef(0);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
 
@@ -55,13 +58,18 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
 
     useEffect(() => {
         if (!isOpen || selectedProjectId === null) return;
+        const seq = ++episodeReqSeqRef.current;
         void listDirectorEpisodes(selectedProjectId)
             .then((res) => {
+                if (seq !== episodeReqSeqRef.current) return;
                 const list = res.list ?? [];
                 setEpisodes(list);
                 setSelectedEpisodeId(list[0]?.id ?? null);
             })
-            .catch((err) => setError(err instanceof Error ? err.message : "加载分集失败"));
+            .catch((err) => {
+                if (seq !== episodeReqSeqRef.current) return;
+                setError(err instanceof Error ? err.message : "加载分集失败");
+            });
     }, [isOpen, selectedProjectId]);
 
     const refreshPipelineAndShots = useCallback(async (epId: number) => {
@@ -85,10 +93,20 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
     const anyRunning = steps.some((s) => s.running);
     useEffect(() => {
         if (!isOpen || selectedEpisodeId === null || !anyRunning) return;
-        const timer = window.setInterval(() => {
-            void refreshPipelineAndShots(selectedEpisodeId);
-        }, 4000);
-        return () => window.clearInterval(timer);
+        let cancelled = false;
+        let timerId: number | undefined;
+        const schedule = () => {
+            timerId = window.setTimeout(() => {
+                void refreshPipelineAndShots(selectedEpisodeId).finally(() => {
+                    if (!cancelled) schedule();
+                });
+            }, 4000);
+        };
+        schedule();
+        return () => {
+            cancelled = true;
+            if (timerId !== undefined) window.clearTimeout(timerId);
+        };
     }, [isOpen, selectedEpisodeId, anyRunning, refreshPipelineAndShots]);
 
     const runAction = async (fn: () => Promise<void>) => {
@@ -311,29 +329,51 @@ export function DirectorPipelinePanel({ canvasId, isOpen }: { canvasId: string; 
                                         </button>
                                         <button
                                             type="button"
-                                            disabled={busy}
-                                            className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                                            onClick={() =>
-                                                void runAction(async () => {
-                                                    await generateStoryboardImage(sb.id);
-                                                    await refreshPipelineAndShots(selectedEpisodeId);
-                                                })
+                                            disabled={
+                                                busy ||
+                                                submittedShots[`img:${sb.id}`] ||
+                                                sb.status === "generating" ||
+                                                sb.status === "running"
                                             }
+                                            className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted disabled:opacity-50"
+                                            onClick={() => {
+                                                const keyName = `img:${sb.id}`;
+                                                const idemKey =
+                                                    shotActionKeysRef.current[keyName] ?? crypto.randomUUID();
+                                                shotActionKeysRef.current[keyName] = idemKey;
+                                                void runAction(async () => {
+                                                    await generateStoryboardImage(sb.id, idemKey);
+                                                    setSubmittedShots((prev) => ({ ...prev, [keyName]: true }));
+                                                    delete shotActionKeysRef.current[keyName];
+                                                    await refreshPipelineAndShots(selectedEpisodeId);
+                                                });
+                                            }}
                                         >
-                                            出图
+                                            {submittedShots[`img:${sb.id}`] ? "已提交" : "出图"}
                                         </button>
                                         <button
                                             type="button"
-                                            disabled={busy}
-                                            className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                                            onClick={() =>
-                                                void runAction(async () => {
-                                                    await generateStoryboardVideo(sb.id);
-                                                    await refreshPipelineAndShots(selectedEpisodeId);
-                                                })
+                                            disabled={
+                                                busy ||
+                                                submittedShots[`vid:${sb.id}`] ||
+                                                sb.status === "generating" ||
+                                                sb.status === "running"
                                             }
+                                            className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-muted disabled:opacity-50"
+                                            onClick={() => {
+                                                const keyName = `vid:${sb.id}`;
+                                                const idemKey =
+                                                    shotActionKeysRef.current[keyName] ?? crypto.randomUUID();
+                                                shotActionKeysRef.current[keyName] = idemKey;
+                                                void runAction(async () => {
+                                                    await generateStoryboardVideo(sb.id, idemKey);
+                                                    setSubmittedShots((prev) => ({ ...prev, [keyName]: true }));
+                                                    delete shotActionKeysRef.current[keyName];
+                                                    await refreshPipelineAndShots(selectedEpisodeId);
+                                                });
+                                            }}
                                         >
-                                            出视频
+                                            {submittedShots[`vid:${sb.id}`] ? "已提交" : "出视频"}
                                         </button>
                                     </div>
                                 </div>

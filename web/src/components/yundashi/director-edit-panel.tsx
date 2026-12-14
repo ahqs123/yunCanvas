@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     correctEditSubtitles,
     createDefaultFilter,
@@ -7,6 +7,7 @@ import {
     getEditProject,
     getEditRenderProgress,
     importVideoUrlToCanvas,
+    MAX_DIRECTOR_UPLOAD_BYTES,
     saveEditProject,
     submitEditRender,
     uploadDirectorFile,
@@ -30,51 +31,83 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
     const [correctedSubs, setCorrectedSubs] = useState<EditSubtitle[] | null>(null);
     const [renderStatus, setRenderStatus] = useState<{
         rendering: boolean;
+        pollPaused: boolean;
         progress: number;
         message: string;
         outputUrl?: string;
-    }>({ rendering: false, progress: 0, message: "" });
+    }>({ rendering: false, pollPaused: false, progress: 0, message: "" });
+    const [speedDrafts, setSpeedDrafts] = useState<Record<number, string>>({});
+    const renderIdempotencyKeyRef = useRef<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
 
     useEffect(() => {
-        if (!isOpen || !renderStatus.rendering || projectId === null) return;
-        const timer = window.setInterval(() => {
-            void getEditRenderProgress(projectId)
-                .then(async (prog) => {
-                    const done = prog.stage === "done" || prog.progress >= 100;
-                    const failed = prog.stage === "failed" || prog.stage === "error";
-                    if (done) {
-                        const proj = await getEditProject(episodeId);
-                        setRenderStatus({
-                            rendering: false,
-                            progress: 100,
-                            message: prog.message || "渲染完成",
-                            outputUrl: proj.outputUrl,
-                        });
-                    } else if (failed) {
-                        setRenderStatus({
-                            rendering: false,
-                            progress: prog.progress,
-                            message: prog.message || "渲染失败",
-                        });
-                        setError(prog.message || "云端渲染失败");
-                    } else {
-                        setRenderStatus((prev) => ({
-                            ...prev,
-                            progress: prog.progress,
-                            message: prog.message || "渲染中…",
-                        }));
-                    }
-                })
-                .catch((err) => {
-                    setRenderStatus((prev) => ({ ...prev, rendering: false }));
-                    setError(err instanceof Error ? err.message : "查询渲染进度失败");
-                });
-        }, 3500);
-        return () => window.clearInterval(timer);
-    }, [isOpen, renderStatus.rendering, projectId, episodeId]);
+        if (!isOpen || !renderStatus.rendering || renderStatus.pollPaused || projectId === null) return;
+        let cancelled = false;
+        let timerId: number | undefined;
+        let failCount = 0;
+
+        const poll = async () => {
+            try {
+                const prog = await getEditRenderProgress(projectId);
+                if (cancelled) return;
+                failCount = 0;
+                const done = prog.stage === "done" || prog.progress >= 100;
+                const failed = prog.stage === "failed" || prog.stage === "error";
+                if (done) {
+                    const proj = await getEditProject(episodeId);
+                    if (cancelled) return;
+                    renderIdempotencyKeyRef.current = null;
+                    setRenderStatus({
+                        rendering: false,
+                        pollPaused: false,
+                        progress: 100,
+                        message: prog.message || "渲染完成",
+                        outputUrl: proj.outputUrl,
+                    });
+                    return;
+                }
+                if (failed) {
+                    renderIdempotencyKeyRef.current = null;
+                    setRenderStatus({
+                        rendering: false,
+                        pollPaused: false,
+                        progress: prog.progress,
+                        message: prog.message || "渲染失败",
+                    });
+                    setError(prog.message || "云端渲染失败");
+                    return;
+                }
+                setRenderStatus((prev) => ({
+                    ...prev,
+                    progress: prog.progress,
+                    message: prog.message || "渲染中…",
+                }));
+                timerId = window.setTimeout(() => void poll(), 3500);
+            } catch (err) {
+                if (cancelled) return;
+                failCount += 1;
+                if (failCount >= 5) {
+                    setRenderStatus((prev) => ({
+                        ...prev,
+                        pollPaused: true,
+                        message: "进度查询暂时中断",
+                    }));
+                    setError(err instanceof Error ? err.message : "查询渲染进度失败，请点击「继续查询进度」");
+                    return;
+                }
+                const delay = Math.min(15000, 3500 * Math.pow(1.5, failCount));
+                timerId = window.setTimeout(() => void poll(), delay);
+            }
+        };
+
+        timerId = window.setTimeout(() => void poll(), 3500);
+        return () => {
+            cancelled = true;
+            if (timerId !== undefined) window.clearTimeout(timerId);
+        };
+    }, [isOpen, renderStatus.rendering, renderStatus.pollPaused, projectId, episodeId]);
 
     const runAction = async (fn: () => Promise<void>) => {
         setBusy(true);
@@ -122,6 +155,7 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
                             if (proj.outputUrl) {
                                 setRenderStatus({
                                     rendering: false,
+                                    pollPaused: false,
                                     progress: 100,
                                     message: "已有成片",
                                     outputUrl: proj.outputUrl,
@@ -143,6 +177,10 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
                         onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
+                            if (file.size > MAX_DIRECTOR_UPLOAD_BYTES) {
+                                setError("上传文件大小不能超过 200MB");
+                                return;
+                            }
                             void runAction(async () => {
                                 const res = await uploadDirectorFile(file);
                                 setTimeline((prev) => ({
@@ -224,13 +262,27 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
                                 <label className="flex flex-col gap-0.5">
                                     <span className="text-[10px] text-muted-foreground">变速 (0.25-10)</span>
                                     <input
-                                        type="number"
-                                        step="0.25"
-                                        min={0.25}
-                                        max={10}
+                                        type="text"
+                                        inputMode="decimal"
                                         className="rounded border border-border bg-background px-1 py-0.5"
-                                        value={clip.speed}
-                                        onChange={(e) => updateClip(idx, { speed: Number(e.target.value) || 1 })}
+                                        value={speedDrafts[idx] ?? String(clip.speed)}
+                                        onChange={(e) =>
+                                            setSpeedDrafts((prev) => ({ ...prev, [idx]: e.target.value }))
+                                        }
+                                        onBlur={() => {
+                                            const raw = speedDrafts[idx];
+                                            const parsed = Number(raw);
+                                            const clamped =
+                                                Number.isFinite(parsed) && parsed > 0
+                                                    ? Math.min(10, Math.max(0.25, parsed))
+                                                    : clip.speed || 1;
+                                            updateClip(idx, { speed: clamped });
+                                            setSpeedDrafts((prev) => {
+                                                const next = { ...prev };
+                                                delete next[idx];
+                                                return next;
+                                            });
+                                        }}
                                     />
                                 </label>
                                 <label className="flex flex-col gap-0.5">
@@ -339,32 +391,51 @@ export function DirectorEditPanel({ canvasId, isOpen }: { canvasId: string; isOp
                 </div>
             )}
 
-            <button
-                type="button"
-                disabled={busy || renderStatus.rendering || timeline.clips.length === 0}
-                className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-50"
-                onClick={() =>
-                    void runAction(async () => {
-                        const saved = await saveEditProject({
-                            episodeId,
-                            name: projectName,
-                            timeline,
-                        });
-                        if (saved.episodeId) setEpisodeId(saved.episodeId);
-                        const renderRes = await submitEditRender(saved.episodeId || episodeId);
-                        setProjectId(renderRes.projectId);
-                        setRenderStatus({
-                            rendering: true,
-                            progress: 10,
-                            message: "已提交云端渲染…",
-                        });
-                    })
-                }
-            >
-                {renderStatus.rendering
-                    ? `云端渲染中 (${renderStatus.progress}%)…`
-                    : "保存并提交云端渲染"}
-            </button>
+            <div className="flex items-center gap-2">
+                <button
+                    type="button"
+                    disabled={busy || renderStatus.rendering || timeline.clips.length === 0}
+                    className="flex-1 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-50"
+                    onClick={() =>
+                        void runAction(async () => {
+                            const idemKey = renderIdempotencyKeyRef.current ?? crypto.randomUUID();
+                            renderIdempotencyKeyRef.current = idemKey;
+                            const saved = await saveEditProject({
+                                episodeId,
+                                name: projectName,
+                                timeline,
+                            });
+                            if (saved.episodeId) setEpisodeId(saved.episodeId);
+                            const renderRes = await submitEditRender(saved.episodeId || episodeId, idemKey);
+                            setProjectId(renderRes.projectId);
+                            setRenderStatus({
+                                rendering: true,
+                                pollPaused: false,
+                                progress: 10,
+                                message: "已提交云端渲染…",
+                            });
+                        })
+                    }
+                >
+                    {renderStatus.rendering
+                        ? renderStatus.pollPaused
+                            ? "进度查询已暂停（防重复提交保护中）"
+                            : `云端渲染中 (${renderStatus.progress}%)…`
+                        : "保存并提交云端渲染"}
+                </button>
+                {renderStatus.pollPaused && (
+                    <button
+                        type="button"
+                        className="rounded-md border border-border px-2.5 py-1.5 font-medium hover:bg-muted"
+                        onClick={() => {
+                            setError("");
+                            setRenderStatus((prev) => ({ ...prev, pollPaused: false, message: "继续查询进度…" }));
+                        }}
+                    >
+                        继续查询进度
+                    </button>
+                )}
+            </div>
 
             {renderStatus.outputUrl && (
                 <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-2">

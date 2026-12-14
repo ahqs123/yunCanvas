@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils";
 import { useUserStore } from "@/stores/use-user-store";
-import { YundashiCanvasAiToolsPortal } from "./canvas-ai-tools";
 import "./yundashi-brand.css";
 
 export function useBrandName(): string {
@@ -14,17 +13,14 @@ export function useIsBranded(): boolean {
 export function YundashiBrandMark({ className, alt }: { className?: string; alt?: string }) {
     const brandName = useBrandName();
     return (
-        <>
-            <img
-                src="/logo.svg"
-                alt={alt ?? brandName}
-                className={cn("yundashi-brand-mark block object-contain", className)}
-                // The canvas topbar inverts the upstream monochrome mark; our SVG is already brand-colored.
-                style={{ filter: "none" }}
-                draggable={false}
-            />
-            <YundashiCanvasAiToolsPortal />
-        </>
+        <img
+            src="/logo.svg"
+            alt={alt ?? brandName}
+            className={cn("yundashi-brand-mark block object-contain", className)}
+            // The canvas topbar inverts the upstream monochrome mark; our SVG is already brand-colored.
+            style={{ filter: "none" }}
+            draggable={false}
+        />
     );
 }
 

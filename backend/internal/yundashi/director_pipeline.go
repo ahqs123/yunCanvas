@@ -4,83 +4,27 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 func randomUUIDv4() string {
 	var b [16]byte
-	_, _ = rand.Read(b[:])
+	if _, err := rand.Read(b[:]); err != nil {
+		binary.LittleEndian.PutUint64(b[0:8], uint64(time.Now().UnixNano()))
+		binary.LittleEndian.PutUint64(b[8:16], uint64(time.Now().UnixNano()^0x5a5a5a5a5a5a5a5a))
+	}
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-func (b *Bridge) doUserAuthRequestWithHeaders(
-	ctx context.Context,
-	method, path, contentType string,
-	body []byte,
-	headers map[string]string,
-) (*http.Response, error) {
-	b.mu.RLock()
-	sess := b.session
-	b.mu.RUnlock()
-	if sess == nil {
-		return nil, &canvasToolError{
-			Status:  http.StatusUnauthorized,
-			Code:    "UNAUTHENTICATED",
-			Message: "请先登录账号后再使用云导演流水线",
-		}
-	}
-	client := b.sessionHTTPClient()
-	u, _ := url.Parse(b.utokenURL(path))
-	if len(b.jar.Cookies(u)) == 0 {
-		if err := b.refreshSessionCookie(ctx); err != nil {
-			return nil, err
-		}
-	}
-
-	send := func() (*http.Response, error) {
-		var reader io.Reader
-		if body != nil {
-			reader = bytes.NewReader(body)
-		}
-		req, err := http.NewRequestWithContext(ctx, method, b.utokenURL(path), reader)
-		if err != nil {
-			return nil, err
-		}
-		if contentType != "" {
-			req.Header.Set("Content-Type", contentType)
-		}
-		req.Header.Set("New-Api-User", strconv.Itoa(sess.UserID))
-		for k, v := range headers {
-			if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
-				req.Header.Set(k, v)
-			}
-		}
-		return client.Do(req)
-	}
-
-	resp, err := send()
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		_ = resp.Body.Close()
-		if err := b.refreshSessionCookie(ctx); err != nil {
-			return nil, err
-		}
-		return send()
-	}
-	return resp, nil
 }
 
 func (b *Bridge) doDirectorProxy(
@@ -98,13 +42,13 @@ func (b *Bridge) doDirectorProxy(
 		}
 	}
 
-	headers := map[string]string{}
+	headers := http.Header{}
 	if idempotent {
 		key := strings.TrimSpace(clientIdempotencyKey)
 		if key == "" {
 			key = randomUUIDv4()
 		}
-		headers["Idempotency-Key"] = key
+		headers.Set("Idempotency-Key", key)
 	}
 
 	contentType := ""
@@ -112,7 +56,12 @@ func (b *Bridge) doDirectorProxy(
 		contentType = "application/json"
 	}
 
-	resp, err := b.doUserAuthRequestWithHeaders(ctx, method, reqPath, contentType, rawBody, headers)
+	resp, err := b.doUserAuthRequestWithOptions(ctx, nil, method, reqPath, contentType, func() (io.Reader, error) {
+		if len(rawBody) == 0 {
+			return nil, nil
+		}
+		return bytes.NewReader(rawBody), nil
+	}, headers)
 	if err != nil {
 		var toolErr *canvasToolError
 		if err.Error() == "not authenticated" {

@@ -8,9 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,6 +18,7 @@ import (
 const (
 	desktopDraftProjectTitle = "__yuncanvas_desktop_draft__"
 	canvasPromptMaxBytes     = 8000
+	draftCacheTTL            = 30 * time.Minute
 )
 
 type canvasToolError struct {
@@ -30,20 +31,29 @@ func (e *canvasToolError) Error() string {
 	return e.Message
 }
 
+type cachedProjectEntry struct {
+	id        int
+	expiresAt time.Time
+}
+
 type canvasDraftCacheEntry struct {
 	mu       sync.Mutex
-	projects map[string]int
+	projects map[string]cachedProjectEntry
 }
 
 var globalCanvasDraftCache = &canvasDraftCacheEntry{
-	projects: make(map[string]int),
+	projects: make(map[string]cachedProjectEntry),
 }
 
 func (c *canvasDraftCacheEntry) get(key string) (int, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	id, ok := c.projects[key]
-	return id, ok && id > 0
+	entry, ok := c.projects[key]
+	if !ok || entry.id <= 0 || time.Now().After(entry.expiresAt) {
+		delete(c.projects, key)
+		return 0, false
+	}
+	return entry.id, true
 }
 
 func (c *canvasDraftCacheEntry) set(key string, id int) {
@@ -52,7 +62,10 @@ func (c *canvasDraftCacheEntry) set(key string, id int) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.projects[key] = id
+	c.projects[key] = cachedProjectEntry{
+		id:        id,
+		expiresAt: time.Now().Add(draftCacheTTL),
+	}
 }
 
 func (c *canvasDraftCacheEntry) del(key string) {
@@ -120,7 +133,7 @@ func mapCanvasUpstreamError(status int, rawMsg string) *canvasToolError {
 			Message: "请先登录账号后再使用 AI 快捷工具",
 		}
 	}
-	if strings.Contains(msg, "余额") || strings.Contains(lower, "quota") || strings.Contains(lower, "insufficient") {
+	if strings.Contains(msg, "余额") || strings.Contains(msg, "额度") || strings.Contains(lower, "quota") || strings.Contains(lower, "insufficient") {
 		return &canvasToolError{
 			Status:  http.StatusPaymentRequired,
 			Code:    "INSUFFICIENT_QUOTA",
@@ -401,4 +414,4 @@ func registerCanvasToolRoutes(api gin.IRouter, b *Bridge) {
 	})
 }
 
-var _ = strconv.Itoa
+var _ = time.Now

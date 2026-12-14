@@ -135,3 +135,20 @@ func TestDirectorEditAuthAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("response leaked cookie token")
 	}
 }
+
+func TestDirectorEditUploadTooLargeReturns413(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	b, _ := newTestCanvasToolsBridge(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("upstream should not be called for oversized upload")
+	})
+
+	fh := &multipart.FileHeader{
+		Filename: "huge.mp4",
+		Size:     maxDirectorUploadBytes + 1,
+	}
+	_, err := b.UploadDirectorMedia(t.Context(), fh, "")
+	var toolErr *canvasToolError
+	if !AsCanvasToolError(err, &toolErr) || toolErr.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 RequestEntityTooLarge, got %v", err)
+	}
+}
