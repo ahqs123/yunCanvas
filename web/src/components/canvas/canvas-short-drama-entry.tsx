@@ -7,6 +7,8 @@ import type { CanvasCreateCommand } from "@/components/canvas/canvas-create-menu
 import type { CanvasShortDramaProgress, CanvasShortDramaStepId } from "@/lib/canvas/canvas-short-drama";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { CanvasNodeData } from "@/types/canvas";
+import { YundashiAgentDraftButton } from "@/components/yundashi/yundashi-agent-draft-button";
+import { YundashiDirectorEntry } from "@/components/yundashi/yundashi-director-entry";
 
 export function CanvasLinkedProjectEmptyState({ projectName, hasChapter, onAddFirstChapter, onOpenAssets, onAddText }: { projectName: string; hasChapter: boolean; onAddFirstChapter: () => void; onOpenAssets: () => void; onAddText: () => void }) {
     const theme = canvasThemes[useActiveTheme()];
@@ -62,7 +64,9 @@ export function CanvasShortDramaEmptyState({ onCreatePipeline, onStartFreeform, 
                         onClick={onStartFreeform}
                     />
                 </div>
-                <div className="mt-3 flex justify-center">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <YundashiDirectorEntry />
+                    <YundashiAgentDraftButton />
                     <Dropdown
                         trigger={["click"]}
                         menu={{

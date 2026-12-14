@@ -72,6 +72,9 @@ const QUOTA = {
   'web/src/components/canvas/canvas-node-prompt-panel.tsx': { add: 3, del: 1 },
   'web/src/components/canvas/canvas-subtitle-dialog.tsx': { add: 3, del: 0 },
   'web/src/components/canvas/canvas-timeline-inspector.tsx': { add: 3, del: 0 },
+  'web/src/components/canvas/canvas-short-drama-entry.tsx': { add: 5, del: 1 },
+  'web/src/pages/canvas/canvas-project-top-bar.tsx': { add: 3, del: 0 },
+  'web/src/components/canvas/canvas-script-editor.tsx': { add: 3, del: 0 },
 }
 
 const LAYER1_PREFIXES = ['yuncanvas-shell/', 'backend/internal/yundashi/', 'web/src/components/yundashi/']
